@@ -2,473 +2,422 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Task Dashboard</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = {
-    theme: {
-      extend: {
-        colors: {
-          bg: '#0b0e14',
-          panel: '#12161f',
-          panel2: '#171c28',
-          border2: '#232a38',
-          accent: '#6c5ce7',
-          accent2: '#00d3a7',
-          danger: '#ff5b6a',
-          warn: '#ffb020',
-          muted: '#7d8496',
-        }
-      }
-    }
-  }
-</script>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <style>
-  input[type="range"]{ accent-color: #6c5ce7; }
-  ::-webkit-scrollbar{ width:8px; }
-  ::-webkit-scrollbar-thumb{ background:#232a38; border-radius:8px; }
-  @keyframes slideIn{ from{opacity:0; transform:translateX(-8px);} to{opacity:1; transform:translateX(0);} }
-  .task-anim{ animation: slideIn .25s ease; }
-  @keyframes ring{ 0%,100%{transform:rotate(0deg);} 20%{transform:rotate(-15deg);} 40%{transform:rotate(15deg);} 60%{transform:rotate(-10deg);} 80%{transform:rotate(10deg);} }
-  .alarm-ring{ animation: ring 0.6s ease infinite; }
+  :root{ color-scheme: light; box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
+  body{ background:linear-gradient(135deg,#eef2ff,#fdf2f8 50%,#fffbeb); min-height:100vh; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:#1e293b; }
+  input[type=range]{ accent-color:#7c3aed; }
+  .dragging{ opacity:.4; }
+  .over{ outline:3px dashed #7c3aed; outline-offset:2px; }
+  .grip{ cursor:grab; user-select:none; }
+  @keyframes ring{0%,100%{transform:rotate(0)}25%{transform:rotate(-15deg)}75%{transform:rotate(15deg)}}
+  .alarm-ring{ animation:ring .6s ease infinite; }
 </style>
 </head>
-<body class="bg-bg text-slate-100 min-h-screen font-sans">
+<body>
 
-<!-- notification permission bar -->
-<div id="permBar" class="hidden bg-warn/10 border-b border-warn/40 text-warn text-sm px-4 py-2 flex items-center justify-between gap-3">
-  <span>Enable notifications to get alarm popups even when this tab isn't focused.</span>
-  <button onclick="requestNotifPermission()" class="px-3 py-1 rounded-lg bg-warn text-bg font-semibold text-xs shrink-0">Enable alerts</button>
+<div id="permBar" class="hidden bg-amber-100 text-amber-800 text-sm px-4 py-2 flex items-center justify-between gap-3">
+  <span>Enable notifications to get alarm popups when this tab isn’t focused.</span>
+  <button onclick="requestNotifPermission()" class="px-3 py-1 rounded-lg bg-amber-500 text-white font-semibold text-xs">Enable alerts</button>
 </div>
 
 <div class="flex flex-col lg:flex-row min-h-screen">
 
   <!-- SIDEBAR -->
-  <div class="w-full lg:w-[400px] lg:min-w-[340px] bg-panel border-b lg:border-b-0 lg:border-r border-border2 p-5 flex flex-col">
+  <aside class="w-full lg:w-[380px] bg-white/80 backdrop-blur border-b lg:border-b-0 lg:border-r border-violet-100 p-5 flex flex-col shadow-sm">
     <div class="flex items-center gap-2 text-xl font-bold mb-5">
-      <span class="w-2.5 h-2.5 rounded-full bg-accent2 shadow-[0_0_10px_#00d3a7]"></span>
-      Task Dashboard
+      <span class="w-3 h-3 rounded-full bg-gradient-to-r from-pink-500 to-violet-500"></span> Task Dashboard
     </div>
 
     <input id="taskInput" type="text" placeholder="Add a task..." maxlength="120"
-      class="w-full mb-2 px-3.5 py-3 rounded-xl bg-panel2 border border-border2 text-slate-100 placeholder-muted outline-none focus:border-accent">
-
+      class="w-full mb-2 px-3.5 py-3 rounded-xl bg-violet-50 border border-violet-200 outline-none focus:border-violet-500 placeholder-slate-400">
     <div class="flex gap-2 mb-2">
-      <select id="priorityInput" class="flex-1 px-2 rounded-xl bg-panel2 border border-border2 text-slate-100 text-sm">
-        <option value="normal">Normal priority</option>
-        <option value="high">High priority</option>
-        <option value="low">Low priority</option>
+      <select id="priorityInput" class="flex-1 px-2 rounded-xl bg-pink-50 border border-pink-200 text-sm">
+        <option value="normal">🟣 Normal priority</option>
+        <option value="high">🔴 High priority</option>
+        <option value="low">🟢 Low priority</option>
       </select>
-      <button onclick="addTask()" class="px-4 rounded-xl bg-accent hover:bg-[#5a4bd6] active:scale-95 transition text-white text-xl font-bold">+</button>
+      <button onclick="addTask()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-pink-500 text-white text-xl font-bold active:scale-95 transition">+</button>
     </div>
-
     <div class="flex items-center gap-2 mb-4">
-      <label class="text-xs text-muted whitespace-nowrap">⏰ Alarm</label>
-      <input id="alarmInput" type="datetime-local"
-        class="flex-1 px-2 py-1.5 rounded-lg bg-panel2 border border-border2 text-slate-100 text-xs">
-      <select id="alarmRepeatInput" class="px-1.5 py-1.5 rounded-lg bg-panel2 border border-border2 text-slate-100 text-xs">
-        <option value="once">Once</option>
-        <option value="daily">Daily</option>
+      <label class="text-xs text-slate-500">⏰ Alarm</label>
+      <input id="alarmInput" type="datetime-local" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+      <select id="alarmRepeatInput" class="px-1.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+        <option value="once">Once</option><option value="daily">Daily</option>
       </select>
     </div>
 
-    <div class="flex gap-1.5 mb-4">
-      <button data-filter="all" onclick="setFilter('all')" class="filter-btn flex-1 py-2 rounded-lg text-xs border border-border2 bg-panel2 text-muted">All</button>
-      <button data-filter="active" onclick="setFilter('active')" class="filter-btn flex-1 py-2 rounded-lg text-xs border border-border2 bg-panel2 text-muted">Active</button>
-      <button data-filter="done" onclick="setFilter('done')" class="filter-btn flex-1 py-2 rounded-lg text-xs border border-border2 bg-panel2 text-muted">Done</button>
+    <div class="flex gap-1.5 mb-3">
+      <button data-filter="all" onclick="setFilter('all')" class="filter-btn flex-1 py-2 rounded-lg text-xs border">All</button>
+      <button data-filter="active" onclick="setFilter('active')" class="filter-btn flex-1 py-2 rounded-lg text-xs border">Active</button>
+      <button data-filter="done" onclick="setFilter('done')" class="filter-btn flex-1 py-2 rounded-lg text-xs border">Done</button>
     </div>
+    <div class="text-[11px] text-slate-400 mb-1">Drag ⠿ (or use ▲▼) to reorder tasks</div>
+    <div id="cloudStatus" class="text-[11px] text-teal-600 mb-2"></div>
 
     <ul id="taskList" class="flex flex-col gap-2 overflow-y-auto flex-1 max-h-[50vh] lg:max-h-none"></ul>
 
-    <button onclick="clearCompleted()" class="mt-3 py-2 rounded-lg border border-border2 text-muted text-xs hover:border-danger hover:text-danger transition">
-      Clear completed
-    </button>
-  </div>
+    <button onclick="clearCompleted()" class="mt-3 py-2 rounded-lg border border-slate-200 text-slate-500 text-xs hover:border-rose-400 hover:text-rose-500 transition">Clear completed</button>
+  </aside>
 
   <!-- MAIN -->
-  <div class="flex-1 p-6 sm:p-9 flex flex-col gap-7 overflow-y-auto">
+  <main class="flex-1 p-6 sm:p-9 flex flex-col gap-7 overflow-y-auto">
     <div>
-      <h1 class="text-2xl font-bold mb-1">Today's Overview</h1>
-      <div id="today" class="text-muted text-sm"></div>
+      <h1 class="text-2xl font-bold">Today’s Overview</h1>
+      <div id="today" class="text-slate-500 text-sm"></div>
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="bg-panel border border-border2 rounded-2xl p-5">
-        <div class="text-muted text-xs mb-1.5">Total tasks</div>
-        <div id="statTotal" class="text-2xl font-bold">0</div>
+      <div class="rounded-2xl p-5 bg-gradient-to-br from-violet-400 to-indigo-500 text-white shadow">
+        <div class="text-xs opacity-90 mb-1">Total tasks</div><div id="statTotal" class="text-3xl font-bold">0</div>
       </div>
-      <div class="bg-panel border border-border2 rounded-2xl p-5">
-        <div class="text-muted text-xs mb-1.5">Completed</div>
-        <div id="statDone" class="text-2xl font-bold">0</div>
+      <div class="rounded-2xl p-5 bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow">
+        <div class="text-xs opacity-90 mb-1">Completed</div><div id="statDone" class="text-3xl font-bold">0</div>
       </div>
-      <div class="bg-panel border border-border2 rounded-2xl p-5">
-        <div class="text-muted text-xs mb-1.5">Overall progress</div>
-        <div id="statOverall" class="text-2xl font-bold text-accent2">0%</div>
+      <div class="rounded-2xl p-5 bg-gradient-to-br from-pink-400 to-orange-400 text-white shadow">
+        <div class="text-xs opacity-90 mb-1">Overall progress</div><div id="statOverall" class="text-3xl font-bold">0%</div>
       </div>
     </div>
 
     <div>
-      <h3 class="font-semibold mb-3">Task Progress</h3>
-      <div id="taskProgressList" class="flex flex-col gap-4"></div>
+      <h3 class="font-semibold mb-3">Task Progress <span class="text-xs font-normal text-slate-400">· drag cards to reorder</span></h3>
+      <div id="taskProgressList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
     </div>
-  </div>
-
+  </main>
 </div>
 
-<!-- IN-PAGE ALARM MODAL (fires even if browser notifications aren't granted, as long as this tab is open) -->
-<div id="alarmModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-  <div class="bg-panel border border-warn rounded-2xl p-7 max-w-sm w-full text-center">
+<!-- ALARM MODAL -->
+<div id="alarmModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+  <div class="bg-white border-2 border-amber-400 rounded-2xl p-7 max-w-sm w-full text-center shadow-xl">
     <div class="text-5xl mb-3 alarm-ring">⏰</div>
     <h2 class="text-lg font-bold mb-1">Task reminder</h2>
-    <p id="alarmModalText" class="text-muted text-sm mb-5"></p>
-    <button onclick="dismissAlarm()" class="w-full py-2.5 rounded-xl bg-accent hover:bg-[#5a4bd6] text-white font-semibold">Dismiss</button>
+    <p id="alarmModalText" class="text-slate-500 text-sm mb-5"></p>
+    <button onclick="dismissAlarm()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-violet-500 to-pink-500 text-white font-semibold">Dismiss</button>
   </div>
 </div>
 
-<audio id="alarmSound" loop>
-  <source src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg" type="audio/ogg">
-</audio>
-
 <script>
-let tasks = JSON.parse(localStorage.getItem('dailyTasks') || '[]');
+let tasks = [];
+try { tasks = JSON.parse(localStorage.getItem('dailyTasks') || '[]'); } catch(e){ tasks = []; }
 tasks.forEach(t => {
   if (typeof t.progress !== 'number') t.progress = t.done ? 100 : 0;
   if (typeof t.alarm === 'undefined') t.alarm = null;
   if (typeof t.alarmFired === 'undefined') t.alarmFired = false;
   if (typeof t.alarmRepeat === 'undefined') t.alarmRepeat = 'once';
 });
+let filter = 'all', alarmTimers = {}, dragId = null, beepTimer = null, audioCtx = null;
 
-let filter = 'all';
-let alarmTimers = {}; // id -> setTimeout handle
+document.getElementById('today').textContent = new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'});
 
-document.getElementById('today').textContent = new Date().toLocaleDateString(undefined, { weekday:'long', year:'numeric', month:'long', day:'numeric' });
-
-// ---- notifications ----
-function requestNotifPermission(){
-  if(!('Notification' in window)) return;
-  Notification.requestPermission().then(updatePermBar);
-}
-function updatePermBar(){
-  const bar = document.getElementById('permBar');
-  if('Notification' in window && Notification.permission === 'default'){
-    bar.classList.remove('hidden');
-  } else {
-    bar.classList.add('hidden');
+let cloudDoc = null, saveTimer = null;
+function setCloudStatus(msg){ const el = document.getElementById('cloudStatus'); if(el) el.textContent = msg; }
+function persist(){
+  const at = Date.now();
+  try { localStorage.setItem('dailyTasks', JSON.stringify(tasks)); localStorage.setItem('dailyTasksAt', String(at)); } catch(e){}
+  if(cloudDoc){
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(()=>{
+      cloudDoc.set({ list: JSON.stringify(tasks), savedAt: at })
+        .then(()=>setCloudStatus('☁️ Saved to your account'))
+        .catch(()=>setCloudStatus('⚠️ Cloud save failed (saved in this browser only)'));
+    }, 400);
   }
+}
+// Cloud backup: survives clearing browser data
+async function initCloud(){
+  try {
+    if(!window.claude || !claude.use) return;
+    const user = await claude.use('user'), db = await claude.use('db');
+    if(!user || !db){ setCloudStatus('Saved in this browser only'); return; }
+    const id = await user.id();
+    if(!id){ setCloudStatus('Saved in this browser only'); return; }
+    const ref = db.collection('data/users/' + id).doc('tasks');
+    const snap = await ref.get();
+    let localAt = 0;
+    try { localAt = parseInt(localStorage.getItem('dailyTasksAt') || '0', 10) || 0; } catch(e){}
+    cloudDoc = ref;
+    if(snap.exists){
+      const d = snap.data();
+      if(d.savedAt >= localAt){
+        tasks = JSON.parse(d.list);
+        tasks.forEach(t => {
+          if (typeof t.progress !== 'number') t.progress = t.done ? 100 : 0;
+          if (typeof t.alarm === 'undefined') t.alarm = null;
+          if (typeof t.alarmFired === 'undefined') t.alarmFired = false;
+          if (typeof t.alarmRepeat === 'undefined') t.alarmRepeat = 'once';
+        });
+        try { localStorage.setItem('dailyTasks', JSON.stringify(tasks)); localStorage.setItem('dailyTasksAt', String(d.savedAt)); } catch(e){}
+        render(); scheduleAllAlarms();
+        setCloudStatus('☁️ Restored from your account');
+        return;
+      }
+    }
+    if(tasks.length || snap.exists) persist();
+    setCloudStatus('☁️ Saved to your account');
+  } catch(e){ setCloudStatus('Saved in this browser only'); }
+}
+function requestNotifPermission(){ if('Notification' in window) Notification.requestPermission().then(updatePermBar); }
+function updatePermBar(){
+  const show = 'Notification' in window && Notification.permission === 'default';
+  document.getElementById('permBar').classList.toggle('hidden', !show);
 }
 updatePermBar();
 
-function save(){
-  localStorage.setItem('dailyTasks', JSON.stringify(tasks));
-  render();
-  scheduleAllAlarms();
-}
+function save(){ persist(); render(); scheduleAllAlarms(); }
 
 function addTask(){
   const input = document.getElementById('taskInput');
-  const priority = document.getElementById('priorityInput').value;
-  const alarmVal = document.getElementById('alarmInput').value;
-  const alarmRepeat = document.getElementById('alarmRepeatInput').value;
   const text = input.value.trim();
   if(!text) return;
-  tasks.unshift({
-    id: Date.now(),
-    text,
-    done:false,
-    priority,
-    progress:0,
-    alarm: alarmVal ? new Date(alarmVal).getTime() : null,
-    alarmFired:false,
-    alarmRepeat
-  });
-  input.value='';
-  document.getElementById('alarmInput').value='';
+  const alarmVal = document.getElementById('alarmInput').value;
+  tasks.unshift({ id:Date.now(), text, done:false, priority:document.getElementById('priorityInput').value, progress:0,
+    alarm: alarmVal ? new Date(alarmVal).getTime() : null, alarmFired:false, alarmRepeat:document.getElementById('alarmRepeatInput').value });
+  input.value=''; document.getElementById('alarmInput').value='';
   save();
 }
-document.getElementById('taskInput').addEventListener('keydown', e=>{
-  if(e.key==='Enter') addTask();
-});
+document.getElementById('taskInput').addEventListener('keydown', e=>{ if(e.key==='Enter') addTask(); });
 
 function toggleTask(id){
-  const t = tasks.find(t=>t.id===id);
-  if(t){
-    t.done = !t.done;
-    t.progress = t.done ? 100 : (t.progress === 100 ? 0 : t.progress);
-    save();
-  }
-}
-function deleteTask(id){
-  tasks = tasks.filter(t=>t.id!==id);
-  if(alarmTimers[id]){ clearTimeout(alarmTimers[id]); delete alarmTimers[id]; }
+  const t = tasks.find(t=>t.id===id); if(!t) return;
+  t.done = !t.done;
+  t.progress = t.done ? 100 : (t.progress === 100 ? 0 : t.progress);
   save();
 }
-function clearCompleted(){
-  tasks = tasks.filter(t=>!t.done);
-  save();
-}
+function deleteTask(id){ tasks = tasks.filter(t=>t.id!==id); save(); }
+function clearCompleted(){ tasks = tasks.filter(t=>!t.done); save(); }
+
 function setFilter(f){
   filter = f;
   document.querySelectorAll('.filter-btn').forEach(b=>{
-    const active = b.dataset.filter === f;
-    b.classList.toggle('bg-accent', active);
-    b.classList.toggle('text-white', active);
-    b.classList.toggle('border-accent', active);
-    b.classList.toggle('bg-panel2', !active);
-    b.classList.toggle('text-muted', !active);
+    const on = b.dataset.filter === f;
+    b.className = 'filter-btn flex-1 py-2 rounded-lg text-xs border ' + (on ? 'bg-violet-500 text-white border-violet-500' : 'bg-white text-slate-500 border-slate-200');
   });
   render();
 }
 
-function setTaskProgress(id, val){
-  const t = tasks.find(t=>t.id===id);
-  if(!t) return;
-  const p = parseInt(val, 10);
-  t.progress = p;
-  t.done = p === 100;
+// ---- reorder (drag + buttons) ----
+function moveTask(id, dir){
+  const i = tasks.findIndex(t=>t.id===id), j = i + dir;
+  if(i<0 || j<0 || j>=tasks.length) return;
+  [tasks[i], tasks[j]] = [tasks[j], tasks[i]];
   save();
 }
-
-function setTaskAlarm(id, val, repeat){
-  const t = tasks.find(t=>t.id===id);
-  if(!t) return;
-  if(!val){
-    clearTaskAlarm(id);
-    return;
-  }
-  t.alarm = new Date(val).getTime();
-  t.alarmFired = false;
-  if(repeat) t.alarmRepeat = repeat;
+function armDrag(el){ const c = el.closest('[data-id]'); if(c) c.draggable = true; }
+function dragStart(e, id){
+  dragId = id;
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', String(id)); } catch(_){}
+  setTimeout(()=> e.target.classList.add('dragging'), 0);
+}
+function dragOver(e, el){ e.preventDefault(); el.classList.add('over'); }
+function dragLeave(el){ el.classList.remove('over'); }
+function dragEnd(e){ e.target.draggable = false; dragId = null; render(); }
+function dropOn(e, targetId){
+  e.preventDefault();
+  if(dragId === null || dragId === targetId){ render(); return; }
+  const from = tasks.findIndex(t=>t.id===dragId), to = tasks.findIndex(t=>t.id===targetId);
+  if(from<0 || to<0) return;
+  const [m] = tasks.splice(from,1);
+  tasks.splice(to,0,m);
+  dragId = null;
   save();
 }
+const dragAttrs = id => `data-id="${id}" ondragstart="dragStart(event,${id})" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)" ondrop="dropOn(event,${id})" ondragend="dragEnd(event)"`;
 
-function setTaskRepeat(id, repeat){
-  const t = tasks.find(t=>t.id===id);
-  if(!t) return;
-  t.alarmRepeat = repeat;
-  save();
+// ---- progress ----
+function liveProgress(id, val){
+  const t = tasks.find(t=>t.id===id); if(!t) return;
+  t.progress = parseInt(val,10); t.done = t.progress === 100;
+  const bar = document.getElementById('bar-'+id), pct = document.getElementById('pct-'+id);
+  if(bar) bar.style.width = t.progress + '%';
+  if(pct) pct.textContent = t.progress + '%';
 }
+function setTaskProgress(id, val){ liveProgress(id, val); save(); }
 
-function toLocalInputValue(ts){
-  const d = new Date(ts);
-  const pad = n => String(n).padStart(2,'0');
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// ---- alarm settings ----
+function setTaskAlarm(id, val){
+  const t = tasks.find(t=>t.id===id); if(!t) return;
+  if(!val){ clearTaskAlarm(id); return; }
+  t.alarm = new Date(val).getTime(); t.alarmFired = false; save();
 }
-
+function setTaskRepeat(id, r){ const t = tasks.find(t=>t.id===id); if(t){ t.alarmRepeat = r; save(); } }
 function clearTaskAlarm(id){
-  const t = tasks.find(t=>t.id===id);
-  if(!t) return;
-  t.alarm = null;
-  t.alarmFired = false;
-  t.alarmRepeat = 'once';
-  if(alarmTimers[id]){ clearTimeout(alarmTimers[id]); delete alarmTimers[id]; }
-  save();
+  const t = tasks.find(t=>t.id===id); if(!t) return;
+  t.alarm = null; t.alarmFired = false; t.alarmRepeat = 'once'; save();
 }
+function toLocalInputValue(ts){
+  const d = new Date(ts), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function fmtAlarm(ts){ return new Date(ts).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); }
 
-function priorityDot(priority){
-  if(priority === 'high') return 'bg-danger';
-  if(priority === 'low') return 'bg-accent2';
-  return 'bg-accent';
-}
+// ---- colors ----
+const THEME = {
+  high:   { card:'bg-rose-100 border-rose-300',       bar:'bg-rose-500',    dot:'bg-rose-500',    text:'text-rose-600' },
+  normal: { card:'bg-violet-100 border-violet-300',   bar:'bg-violet-500',  dot:'bg-violet-500',  text:'text-violet-600' },
+  low:    { card:'bg-emerald-100 border-emerald-300', bar:'bg-emerald-500', dot:'bg-emerald-500', text:'text-emerald-600' }
+};
+const th = t => THEME[t.priority] || THEME.normal;
+const pctText = p => p < 40 ? 'text-rose-600' : p < 75 ? 'text-amber-600' : 'text-emerald-600';
 
-// color by percentage: danger / warn / good
-function progressColorClasses(p){
-  if(p < 40) return { bar:'bg-danger', text:'text-danger' };
-  if(p < 75) return { bar:'bg-warn', text:'text-warn' };
-  return { bar:'bg-accent2', text:'text-accent2' };
-}
-
-function fmtAlarm(ts){
-  const d = new Date(ts);
-  return d.toLocaleString(undefined, { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
-}
+function escapeHtml(s){ const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
 function render(){
-  // --- sidebar list ---
+  // sidebar
   const list = document.getElementById('taskList');
-  list.innerHTML = '';
   let visible = tasks;
   if(filter==='active') visible = tasks.filter(t=>!t.done);
   if(filter==='done') visible = tasks.filter(t=>t.done);
-
-  if(visible.length === 0){
-    list.innerHTML = '<li class="text-center text-muted text-sm py-8">No tasks here 🌿</li>';
-  }
+  list.innerHTML = visible.length ? '' : '<li class="text-center text-slate-400 text-sm py-8">No tasks here 🌿</li>';
 
   visible.forEach(t=>{
-    const li = document.createElement('li');
-    li.className = 'task-anim flex items-center gap-2.5 bg-panel2 border border-border2 rounded-xl px-3 py-2.5' + (t.done ? ' opacity-45' : '');
+    const c = th(t), li = document.createElement('li');
+    li.className = `flex items-center gap-2 border rounded-xl px-2.5 py-2.5 ${c.card}` + (t.done ? ' opacity-60' : '');
+    li.setAttribute('data-id', t.id);
     li.innerHTML = `
-      <div onclick="toggleTask(${t.id})"
-        class="w-5 h-5 rounded-full border-2 border-accent flex items-center justify-center cursor-pointer shrink-0 ${t.done ? 'bg-accent2 border-accent2' : ''}">
-        ${t.done ? '<span class="text-bg text-xs font-bold">✓</span>' : ''}
+      <span class="grip text-slate-400 text-lg leading-none" onmousedown="armDrag(this)" ontouchstart="armDrag(this)" title="Drag to reorder">⠿</span>
+      <div onclick="toggleTask(${t.id})" class="w-5 h-5 rounded-full border-2 flex items-center justify-center cursor-pointer shrink-0 ${t.done ? 'bg-emerald-500 border-emerald-500' : 'bg-white border-slate-400'}">
+        ${t.done ? '<span class="text-white text-xs font-bold">✓</span>' : ''}
       </div>
-      <span class="w-2 h-2 rounded-full shrink-0 ${priorityDot(t.priority)}"></span>
       <div class="flex-1 min-w-0">
         <div class="text-sm break-words ${t.done ? 'line-through' : ''}">${escapeHtml(t.text)}</div>
-        ${t.alarm ? `<div class="text-[11px] text-warn mt-0.5">⏰ ${fmtAlarm(t.alarm)}</div><div id="countdown-side-${t.id}" class="text-[11px] text-accent2 font-medium"></div>` : ''}
+        ${t.alarm ? `<div class="text-[11px] text-amber-700">⏰ ${fmtAlarm(t.alarm)}</div><div id="countdown-side-${t.id}" class="text-[11px] text-teal-700 font-medium"></div>` : ''}
       </div>
-      <span class="text-xs ${progressColorClasses(t.progress).text} w-9 text-right font-semibold">${t.progress}%</span>
-      <button onclick="deleteTask(${t.id})" class="text-muted hover:text-danger transition text-base">🗑</button>
-    `;
+      <span class="text-xs font-bold ${pctText(t.progress)} w-9 text-right">${t.progress}%</span>
+      <div class="flex flex-col text-[10px] leading-none text-slate-400">
+        <button onclick="moveTask(${t.id},-1)" class="hover:text-violet-600 p-0.5">▲</button>
+        <button onclick="moveTask(${t.id},1)" class="hover:text-violet-600 p-0.5">▼</button>
+      </div>
+      <button onclick="deleteTask(${t.id})" class="text-slate-400 hover:text-rose-500 text-base">🗑</button>`;
+    li.setAttribute('ondragstart', `dragStart(event,${t.id})`);
+    li.setAttribute('ondragover', 'dragOver(event,this)');
+    li.setAttribute('ondragleave', 'dragLeave(this)');
+    li.setAttribute('ondrop', `dropOn(event,${t.id})`);
+    li.setAttribute('ondragend', 'dragEnd(event)');
     list.appendChild(li);
   });
 
-  // --- stat cards ---
-  const total = tasks.length;
-  const done = tasks.filter(t=>t.done).length;
-  const overall = total === 0 ? 0 : Math.round(tasks.reduce((s,t)=>s+t.progress,0) / total);
-
+  // stats
+  const total = tasks.length, done = tasks.filter(t=>t.done).length;
+  const overall = total ? Math.round(tasks.reduce((s,t)=>s+t.progress,0)/total) : 0;
   document.getElementById('statTotal').textContent = total;
   document.getElementById('statDone').textContent = done;
   document.getElementById('statOverall').textContent = overall + '%';
-  document.getElementById('statOverall').className = 'text-2xl font-bold ' + progressColorClasses(overall).text;
 
-  // --- individual task progress sliders ---
-  const progWrap = document.getElementById('taskProgressList');
-  progWrap.innerHTML = '';
-  if(tasks.length === 0){
-    progWrap.innerHTML = '<div class="text-muted text-sm">Add a task to start tracking its progress.</div>';
-  }
+  // cards
+  const wrap = document.getElementById('taskProgressList');
+  wrap.innerHTML = tasks.length ? '' : '<div class="text-slate-400 text-sm">Add a task to start tracking its progress.</div>';
   tasks.forEach(t=>{
-    const colors = progressColorClasses(t.progress);
-    const card = document.createElement('div');
-    card.className = 'bg-panel border border-border2 rounded-2xl p-5';
+    const c = th(t), card = document.createElement('div');
+    card.className = `rounded-2xl p-4 border-2 shadow-sm hover:shadow-md transition ${c.card}`;
+    card.setAttribute('data-id', t.id);
+    card.setAttribute('ondragstart', `dragStart(event,${t.id})`);
+    card.setAttribute('ondragover', 'dragOver(event,this)');
+    card.setAttribute('ondragleave', 'dragLeave(this)');
+    card.setAttribute('ondrop', `dropOn(event,${t.id})`);
+    card.setAttribute('ondragend', 'dragEnd(event)');
     card.innerHTML = `
-      <div class="flex items-center justify-between mb-2 gap-3">
+      <div class="flex items-center justify-between mb-2 gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="w-2 h-2 rounded-full shrink-0 ${priorityDot(t.priority)}"></span>
-          <span class="text-sm font-medium truncate ${t.done ? 'line-through text-muted' : ''}">${escapeHtml(t.text)}</span>
+          <span class="grip text-slate-400 text-lg leading-none" onmousedown="armDrag(this)" ontouchstart="armDrag(this)" title="Drag to reorder">⠿</span>
+          <span class="w-2.5 h-2.5 rounded-full shrink-0 ${c.dot}"></span>
+          <span class="text-sm font-semibold truncate ${t.done ? 'line-through opacity-60' : ''}">${escapeHtml(t.text)}</span>
         </div>
-        <span class="text-sm font-bold ${colors.text} shrink-0">${t.progress}%</span>
+        <span id="pct-${t.id}" class="text-sm font-bold ${c.text} shrink-0">${t.progress}%</span>
       </div>
-      <div class="w-full h-3 bg-panel2 border border-border2 rounded-full overflow-hidden mb-3">
-        <div class="h-full ${colors.bar} transition-all duration-300" style="width:${t.progress}%"></div>
+      <div class="w-full h-3 bg-white/80 rounded-full overflow-hidden mb-3">
+        <div id="bar-${t.id}" class="h-full ${c.bar} transition-all duration-200" style="width:${t.progress}%"></div>
       </div>
       <input type="range" min="0" max="100" step="5" value="${t.progress}"
-        oninput="setTaskProgress(${t.id}, this.value)" class="w-full">
-      <div class="flex flex-wrap gap-1.5 mt-3 mb-3">
-        ${[0,25,50,75,100].map(p => `
-          <button onclick="setTaskProgress(${t.id}, ${p})"
-            class="px-2.5 py-1 rounded-md text-xs border border-border2 ${t.progress===p ? 'bg-accent text-white border-accent' : 'bg-panel2 text-muted hover:text-slate-100'}">
-            ${p}%
-          </button>`).join('')}
+        oninput="liveProgress(${t.id}, this.value)" onchange="setTaskProgress(${t.id}, this.value)" class="w-full">
+      <div class="flex flex-wrap gap-1.5 mt-2 mb-3">
+        ${[0,25,50,75,100].map(p=>`<button onclick="setTaskProgress(${t.id},${p})"
+          class="px-2.5 py-1 rounded-md text-xs border ${t.progress===p ? c.bar+' text-white border-transparent' : 'bg-white/80 text-slate-600 border-white'}">${p}%</button>`).join('')}
       </div>
-      <div class="pt-3 border-t border-border2">
+      <div class="pt-3 border-t border-white/80">
         <div class="flex items-center gap-2 flex-wrap">
-          <label class="text-xs text-muted whitespace-nowrap">⏰ Alarm</label>
-          <input type="datetime-local" value="${t.alarm ? toLocalInputValue(t.alarm) : ''}"
-            onchange="setTaskAlarm(${t.id}, this.value, document.getElementById('repeat-${t.id}').value)"
-            class="flex-1 min-w-[140px] px-2 py-1.5 rounded-lg bg-panel2 border border-border2 text-slate-100 text-xs">
-          <select id="repeat-${t.id}"
-            onchange="setTaskRepeat(${t.id}, this.value)"
-            class="px-1.5 py-1.5 rounded-lg bg-panel2 border border-border2 text-slate-100 text-xs">
-            <option value="once" ${t.alarmRepeat==='once' ? 'selected' : ''}>Once</option>
-            <option value="daily" ${t.alarmRepeat==='daily' ? 'selected' : ''}>Daily</option>
+          <label class="text-xs text-slate-600">⏰</label>
+          <input type="datetime-local" value="${t.alarm ? toLocalInputValue(t.alarm) : ''}" onchange="setTaskAlarm(${t.id}, this.value)"
+            class="flex-1 min-w-[130px] px-2 py-1.5 rounded-lg bg-white/90 border border-white text-xs">
+          <select onchange="setTaskRepeat(${t.id}, this.value)" class="px-1.5 py-1.5 rounded-lg bg-white/90 border border-white text-xs">
+            <option value="once" ${t.alarmRepeat==='once'?'selected':''}>Once</option>
+            <option value="daily" ${t.alarmRepeat==='daily'?'selected':''}>Daily</option>
           </select>
-          ${t.alarm ? `<button onclick="clearTaskAlarm(${t.id})" class="text-xs text-muted hover:text-danger whitespace-nowrap">Clear</button>` : ''}
+          ${t.alarm ? `<button onclick="clearTaskAlarm(${t.id})" class="text-xs text-slate-500 hover:text-rose-500">Clear</button>` : ''}
         </div>
-        ${t.alarm ? `<div class="text-[11px] text-warn mt-1.5">Set for ${fmtAlarm(t.alarm)} ${t.alarmRepeat==='daily' ? '· repeats daily' : ''}</div>
-        <div id="countdown-${t.id}" class="text-[11px] text-accent2 font-semibold mt-1"></div>` : ''}
-      </div>
-    `;
-    progWrap.appendChild(card);
+        ${t.alarm ? `<div class="text-[11px] text-amber-700 mt-1.5">Set for ${fmtAlarm(t.alarm)}${t.alarmRepeat==='daily' ? ' · repeats daily' : ''}</div>
+        <div id="countdown-${t.id}" class="text-[11px] text-teal-700 font-semibold mt-0.5"></div>` : ''}
+      </div>`;
+    wrap.appendChild(card);
   });
+  tickCountdowns();
 }
 
-// ---- alarm scheduling ----
+// ---- alarms ----
 function scheduleAllAlarms(){
-  Object.values(alarmTimers).forEach(clearTimeout);
-  alarmTimers = {};
+  Object.values(alarmTimers).forEach(clearTimeout); alarmTimers = {};
   const now = Date.now();
   tasks.forEach(t=>{
     if(t.alarm && !t.alarmFired){
       const delay = t.alarm - now;
-      if(delay <= 0){
-        // overdue while tab was closed/inactive — fire immediately
-        triggerAlarm(t);
-      } else {
-        alarmTimers[t.id] = setTimeout(()=> triggerAlarm(t), delay);
-      }
+      if(delay <= 0) triggerAlarm(t);
+      else alarmTimers[t.id] = setTimeout(()=>triggerAlarm(t), Math.min(delay, 2147483647));
     }
   });
 }
-
+function beep(){
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = 880; g.gain.value = 0.15;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + 0.25);
+  } catch(e){}
+}
 function triggerAlarm(t){
   if(t.alarmRepeat === 'daily'){
-    // push alarm forward by 24h (possibly more than once if it's been a while) and keep it active
-    let next = t.alarm;
-    while(next <= Date.now()) next += 86400000;
-    t.alarm = next;
-    t.alarmFired = false;
-  } else {
-    t.alarmFired = true;
-  }
-  localStorage.setItem('dailyTasks', JSON.stringify(tasks));
-
-  // in-page modal
+    let next = t.alarm; while(next <= Date.now()) next += 86400000;
+    t.alarm = next; t.alarmFired = false;
+  } else t.alarmFired = true;
+  persist();
   document.getElementById('alarmModalText').textContent = t.text;
   document.getElementById('alarmModal').classList.remove('hidden');
-  const sound = document.getElementById('alarmSound');
-  sound.currentTime = 0;
-  sound.volume = 1.0;
-  sound.muted = false;
-  sound.play().catch(()=>{});
-
-  // system notification (works even if tab is in background, as long as browser is open)
+  clearInterval(beepTimer); beep(); beepTimer = setInterval(beep, 700);
   if('Notification' in window && Notification.permission === 'granted'){
     const n = new Notification('⏰ Task reminder', { body: t.text, requireInteraction: true });
     n.onclick = () => { window.focus(); n.close(); };
   }
-  render();
-  scheduleAllAlarms();
+  render(); scheduleAllAlarms();
 }
-
 function dismissAlarm(){
   document.getElementById('alarmModal').classList.add('hidden');
-  const sound = document.getElementById('alarmSound');
-  sound.pause();
-  sound.currentTime = 0;
+  clearInterval(beepTimer);
 }
-
 function formatCountdown(ms){
   if(ms <= 0) return 'Alarm due now';
-  let totalSec = Math.floor(ms / 1000);
-  const days = Math.floor(totalSec / 86400); totalSec -= days*86400;
-  const hours = Math.floor(totalSec / 3600); totalSec -= hours*3600;
-  const mins = Math.floor(totalSec / 60); totalSec -= mins*60;
-  const secs = totalSec;
+  let s = Math.floor(ms/1000);
+  const d = Math.floor(s/86400); s -= d*86400;
+  const h = Math.floor(s/3600); s -= h*3600;
+  const m = Math.floor(s/60); s -= m*60;
   const parts = [];
-  if(days) parts.push(days + 'd');
-  if(hours || days) parts.push(hours + 'h');
-  if(mins || hours || days) parts.push(mins + 'm');
-  parts.push(secs + 's');
+  if(d) parts.push(d+'d'); if(h||d) parts.push(h+'h'); if(m||h||d) parts.push(m+'m'); parts.push(s+'s');
   return parts.join(' ') + ' remaining';
 }
-
 function tickCountdowns(){
   const now = Date.now();
   tasks.forEach(t=>{
     if(!t.alarm) return;
     const text = t.alarmFired ? 'Alarm triggered' : formatCountdown(t.alarm - now);
-    const el1 = document.getElementById('countdown-' + t.id);
-    const el2 = document.getElementById('countdown-side-' + t.id);
-    if(el1) el1.textContent = text;
-    if(el2) el2.textContent = text;
+    ['countdown-','countdown-side-'].forEach(p=>{ const el = document.getElementById(p+t.id); if(el) el.textContent = text; });
   });
 }
 setInterval(tickCountdowns, 1000);
 
-function escapeHtml(str){
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
 setFilter('all');
-render();
 scheduleAllAlarms();
-tickCountdowns();
+initCloud();
 </script>
 </body>
 </html>
