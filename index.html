@@ -3,10 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Task </title>
+<title>Task Dashboard</title>
+<meta name="claude:search" content="A personal task dashboard with priorities, progress sliders, drag-to-reorder and timed alarms. Tasks sync to your account so they appear in every browser. Colorful card layout, similar to a to-do list or Kanban tracker.">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <style>
   :root{ color-scheme: light; box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
+  html{ scroll-padding-top:env(safe-area-inset-top,0px); }
   body{ background:linear-gradient(135deg,#eef2ff,#fdf2f8 50%,#fffbeb); min-height:100vh; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:#1e293b; }
   input[type=range]{ accent-color:#7c3aed; }
   .dragging{ opacity:.4; }
@@ -24,13 +28,10 @@
 </div>
 
 <div class="flex flex-col lg:flex-row min-h-screen">
-
-  <!-- SIDEBAR -->
   <aside class="w-full lg:w-[380px] bg-white/80 backdrop-blur border-b lg:border-b-0 lg:border-r border-violet-100 p-5 flex flex-col shadow-sm">
     <div class="flex items-center gap-2 text-xl font-bold mb-5">
       <span class="w-3 h-3 rounded-full bg-gradient-to-r from-pink-500 to-violet-500"></span> Task Dashboard
     </div>
-
     <input id="taskInput" type="text" placeholder="Add a task..." maxlength="120"
       class="w-full mb-2 px-3.5 py-3 rounded-xl bg-violet-50 border border-violet-200 outline-none focus:border-violet-500 placeholder-slate-400">
     <div class="flex gap-2 mb-2">
@@ -48,27 +49,22 @@
         <option value="once">Once</option><option value="daily">Daily</option>
       </select>
     </div>
-
     <div class="flex gap-1.5 mb-3">
       <button data-filter="all" onclick="setFilter('all')" class="filter-btn flex-1 py-2 rounded-lg text-xs border">All</button>
       <button data-filter="active" onclick="setFilter('active')" class="filter-btn flex-1 py-2 rounded-lg text-xs border">Active</button>
       <button data-filter="done" onclick="setFilter('done')" class="filter-btn flex-1 py-2 rounded-lg text-xs border">Done</button>
     </div>
     <div class="text-[11px] text-slate-400 mb-1">Drag ⠿ (or use ▲▼) to reorder tasks</div>
-    <div id="cloudStatus" class="text-[11px] text-teal-600 mb-2"></div>
-
+    <div id="cloudStatus" class="text-[11px] text-teal-600 mb-2">Connecting to database…</div>
     <ul id="taskList" class="flex flex-col gap-2 overflow-y-auto flex-1 max-h-[50vh] lg:max-h-none"></ul>
-
     <button onclick="clearCompleted()" class="mt-3 py-2 rounded-lg border border-slate-200 text-slate-500 text-xs hover:border-rose-400 hover:text-rose-500 transition">Clear completed</button>
   </aside>
 
-  <!-- MAIN -->
   <main class="flex-1 p-6 sm:p-9 flex flex-col gap-7 overflow-y-auto">
     <div>
       <h1 class="text-2xl font-bold">Today’s Overview</h1>
       <div id="today" class="text-slate-500 text-sm"></div>
     </div>
-
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <div class="rounded-2xl p-5 bg-gradient-to-br from-violet-400 to-indigo-500 text-white shadow">
         <div class="text-xs opacity-90 mb-1">Total tasks</div><div id="statTotal" class="text-3xl font-bold">0</div>
@@ -80,7 +76,6 @@
         <div class="text-xs opacity-90 mb-1">Overall progress</div><div id="statOverall" class="text-3xl font-bold">0%</div>
       </div>
     </div>
-
     <div>
       <h3 class="font-semibold mb-3">Task Progress <span class="text-xs font-normal text-slate-400">· drag cards to reorder</span></h3>
       <div id="taskProgressList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
@@ -88,7 +83,6 @@
   </main>
 </div>
 
-<!-- ALARM MODAL -->
 <div id="alarmModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
   <div class="bg-white border-2 border-amber-400 rounded-2xl p-7 max-w-sm w-full text-center shadow-xl">
     <div class="text-5xl mb-3 alarm-ring">⏰</div>
@@ -99,72 +93,87 @@
 </div>
 
 <script>
-let tasks = [];
-try { tasks = JSON.parse(localStorage.getItem('dailyTasks') || '[]'); } catch(e){ tasks = []; }
-tasks.forEach(t => {
+function normalize(t){
   if (typeof t.progress !== 'number') t.progress = t.done ? 100 : 0;
   if (typeof t.alarm === 'undefined') t.alarm = null;
   if (typeof t.alarmFired === 'undefined') t.alarmFired = false;
   if (typeof t.alarmRepeat === 'undefined') t.alarmRepeat = 'once';
-});
+  return t;
+}
+let tasks = [];
+try { tasks = JSON.parse(localStorage.getItem('dailyTasks') || '[]').map(normalize); } catch(e){ tasks = []; }
 let filter = 'all', alarmTimers = {}, dragId = null, beepTimer = null, audioCtx = null;
-
 document.getElementById('today').textContent = new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'});
 
-let cloudDoc = null, saveTimer = null;
-function setCloudStatus(msg){ const el = document.getElementById('cloudStatus'); if(el) el.textContent = msg; }
+// ---------- Database sync: one document per task ----------
+let col = null, synced = {}, liveReady = false;
+function setCloudStatus(msg){ document.getElementById('cloudStatus').textContent = msg; }
+const body = (t,i) => { const o = { ...t, pos:i }; return JSON.stringify(Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]]))); };
+const canon = t => JSON.stringify(Object.keys(t).sort().map(k=>[k,t[k]]));
+
 function persist(){
-  const at = Date.now();
-  try { localStorage.setItem('dailyTasks', JSON.stringify(tasks)); localStorage.setItem('dailyTasksAt', String(at)); } catch(e){}
-  if(cloudDoc){
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(()=>{
-      cloudDoc.set({ list: JSON.stringify(tasks), savedAt: at })
-        .then(()=>setCloudStatus('☁️ Saved to your account'))
-        .catch(()=>setCloudStatus('⚠️ Cloud save failed (saved in this browser only)'));
-    }, 400);
-  }
+  try { localStorage.setItem('dailyTasks', JSON.stringify(tasks)); } catch(e){}
+  if(!col || !liveReady) return;
+  const keep = new Set();
+  tasks.forEach((t,i)=>{
+    const id = String(t.id), s = body(t,i); keep.add(id);
+    if(synced[id] === s) return;
+    synced[id] = s;
+    col.doc(id).set(JSON.parse(s)).then(()=>setCloudStatus('☁️ Synced to your account'))
+      .catch(()=>{ delete synced[id]; setCloudStatus('⚠️ Cloud save failed (kept in this browser)'); });
+  });
+  Object.keys(synced).forEach(id=>{
+    if(keep.has(id)) return;
+    delete synced[id];
+    col.doc(id).delete().catch(()=>setCloudStatus('⚠️ Cloud delete failed'));
+  });
 }
-// Cloud backup: survives clearing browser data
-async function initCloud(){
+
+function applyRemote(snap){
+  const remote = snap.docs.map(d=>d.data()).filter(d=>d && d.id!==undefined).sort((a,b)=>(a.pos||0)-(b.pos||0));
+  remote.forEach((d,i)=>{ synced[String(d.id)] = body(normalize({...d}), i); });
+  const next = remote.map(d=>{ const t = { ...d }; delete t.pos; return normalize(t); });
+  if(JSON.stringify(next.map(canon)) === JSON.stringify(tasks.map(canon)) || dragId !== null) return;
+  tasks = next;
+  try { localStorage.setItem('dailyTasks', JSON.stringify(tasks)); } catch(e){}
+  render(); scheduleAllAlarms();
+}
+
+const DB_URL = "https://mytasks-629ca-default-rtdb.firebaseio.com";
+
+function initCloud(){
+  if(!window.firebase){ setCloudStatus('Saved in this browser only (Firebase failed to load)'); return; }
   try {
-    if(!window.claude || !claude.use) return;
-    const user = await claude.use('user'), db = await claude.use('db');
-    if(!user || !db){ setCloudStatus('Saved in this browser only'); return; }
-    const id = await user.id();
-    if(!id){ setCloudStatus('Saved in this browser only'); return; }
-    const ref = db.collection('data/users/' + id).doc('tasks');
-    const snap = await ref.get();
-    let localAt = 0;
-    try { localAt = parseInt(localStorage.getItem('dailyTasksAt') || '0', 10) || 0; } catch(e){}
-    cloudDoc = ref;
-    if(snap.exists){
-      const d = snap.data();
-      if(d.savedAt >= localAt){
-        tasks = JSON.parse(d.list);
-        tasks.forEach(t => {
-          if (typeof t.progress !== 'number') t.progress = t.done ? 100 : 0;
-          if (typeof t.alarm === 'undefined') t.alarm = null;
-          if (typeof t.alarmFired === 'undefined') t.alarmFired = false;
-          if (typeof t.alarmRepeat === 'undefined') t.alarmRepeat = 'once';
-        });
-        try { localStorage.setItem('dailyTasks', JSON.stringify(tasks)); localStorage.setItem('dailyTasksAt', String(d.savedAt)); } catch(e){}
-        render(); scheduleAllAlarms();
-        setCloudStatus('☁️ Restored from your account');
-        return;
+    firebase.initializeApp({
+      apiKey: "AIzaSyDbFH7KKBQ2j91XL8wWzQ6z4e8yVReWvw0",
+      authDomain: "mytasks-629ca.firebaseapp.com",
+      databaseURL: DB_URL,
+      projectId: "mytasks-629ca",
+      storageBucket: "mytasks-629ca.firebasestorage.app",
+      messagingSenderId: "1244664654",
+      appId: "1:1244664654:web:d6ae1e3f35cfbf4b55441f"
+    });
+    const ref = firebase.database().ref('tasks');
+    col = { doc: id => ({ set: d => ref.child(id).set(d), delete: () => ref.child(id).remove() }) };
+    let first = true;
+    ref.on('value', snap=>{
+      const fake = { docs: Object.values(snap.val() || {}).map(d=>({ data: ()=>d })) };
+      if(first){
+        first = false; liveReady = true;
+        if(fake.docs.length === 0 && tasks.length){ persist(); setCloudStatus('☁️ Tasks uploaded to database'); return; }
       }
-    }
-    if(tasks.length || snap.exists) persist();
-    setCloudStatus('☁️ Saved to your account');
-  } catch(e){ setCloudStatus('Saved in this browser only'); }
+      applyRemote(fake);
+      setCloudStatus('☁️ Synced to database');
+    }, ()=>setCloudStatus('⚠️ Database error (kept in this browser). Check the rules.'));
+  } catch(e){ setCloudStatus('⚠️ Firebase setup error (kept in this browser)'); }
 }
+
 function requestNotifPermission(){ if('Notification' in window) Notification.requestPermission().then(updatePermBar); }
 function updatePermBar(){
   const show = 'Notification' in window && Notification.permission === 'default';
   document.getElementById('permBar').classList.toggle('hidden', !show);
 }
 updatePermBar();
-
 function save(){ persist(); render(); scheduleAllAlarms(); }
 
 function addTask(){
@@ -197,7 +206,6 @@ function setFilter(f){
   render();
 }
 
-// ---- reorder (drag + buttons) ----
 function moveTask(id, dir){
   const i = tasks.findIndex(t=>t.id===id), j = i + dir;
   if(i<0 || j<0 || j>=tasks.length) return;
@@ -224,9 +232,7 @@ function dropOn(e, targetId){
   dragId = null;
   save();
 }
-const dragAttrs = id => `data-id="${id}" ondragstart="dragStart(event,${id})" ondragover="dragOver(event,this)" ondragleave="dragLeave(this)" ondrop="dropOn(event,${id})" ondragend="dragEnd(event)"`;
 
-// ---- progress ----
 function liveProgress(id, val){
   const t = tasks.find(t=>t.id===id); if(!t) return;
   t.progress = parseInt(val,10); t.done = t.progress === 100;
@@ -236,7 +242,6 @@ function liveProgress(id, val){
 }
 function setTaskProgress(id, val){ liveProgress(id, val); save(); }
 
-// ---- alarm settings ----
 function setTaskAlarm(id, val){
   const t = tasks.find(t=>t.id===id); if(!t) return;
   if(!val){ clearTaskAlarm(id); return; }
@@ -253,7 +258,6 @@ function toLocalInputValue(ts){
 }
 function fmtAlarm(ts){ return new Date(ts).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); }
 
-// ---- colors ----
 const THEME = {
   high:   { card:'bg-rose-100 border-rose-300',       bar:'bg-rose-500',    dot:'bg-rose-500',    text:'text-rose-600' },
   normal: { card:'bg-violet-100 border-violet-300',   bar:'bg-violet-500',  dot:'bg-violet-500',  text:'text-violet-600' },
@@ -261,21 +265,25 @@ const THEME = {
 };
 const th = t => THEME[t.priority] || THEME.normal;
 const pctText = p => p < 40 ? 'text-rose-600' : p < 75 ? 'text-amber-600' : 'text-emerald-600';
-
 function escapeHtml(s){ const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function dragWire(el, id){
+  el.setAttribute('data-id', id);
+  el.setAttribute('ondragstart', `dragStart(event,${id})`);
+  el.setAttribute('ondragover', 'dragOver(event,this)');
+  el.setAttribute('ondragleave', 'dragLeave(this)');
+  el.setAttribute('ondrop', `dropOn(event,${id})`);
+  el.setAttribute('ondragend', 'dragEnd(event)');
+}
 
 function render(){
-  // sidebar
   const list = document.getElementById('taskList');
   let visible = tasks;
   if(filter==='active') visible = tasks.filter(t=>!t.done);
   if(filter==='done') visible = tasks.filter(t=>t.done);
   list.innerHTML = visible.length ? '' : '<li class="text-center text-slate-400 text-sm py-8">No tasks here 🌿</li>';
-
   visible.forEach(t=>{
     const c = th(t), li = document.createElement('li');
     li.className = `flex items-center gap-2 border rounded-xl px-2.5 py-2.5 ${c.card}` + (t.done ? ' opacity-60' : '');
-    li.setAttribute('data-id', t.id);
     li.innerHTML = `
       <span class="grip text-slate-400 text-lg leading-none" onmousedown="armDrag(this)" ontouchstart="armDrag(this)" title="Drag to reorder">⠿</span>
       <div onclick="toggleTask(${t.id})" class="w-5 h-5 rounded-full border-2 flex items-center justify-center cursor-pointer shrink-0 ${t.done ? 'bg-emerald-500 border-emerald-500' : 'bg-white border-slate-400'}">
@@ -291,33 +299,22 @@ function render(){
         <button onclick="moveTask(${t.id},1)" class="hover:text-violet-600 p-0.5">▼</button>
       </div>
       <button onclick="deleteTask(${t.id})" class="text-slate-400 hover:text-rose-500 text-base">🗑</button>`;
-    li.setAttribute('ondragstart', `dragStart(event,${t.id})`);
-    li.setAttribute('ondragover', 'dragOver(event,this)');
-    li.setAttribute('ondragleave', 'dragLeave(this)');
-    li.setAttribute('ondrop', `dropOn(event,${t.id})`);
-    li.setAttribute('ondragend', 'dragEnd(event)');
+    dragWire(li, t.id);
     list.appendChild(li);
   });
 
-  // stats
   const total = tasks.length, done = tasks.filter(t=>t.done).length;
   const overall = total ? Math.round(tasks.reduce((s,t)=>s+t.progress,0)/total) : 0;
   document.getElementById('statTotal').textContent = total;
   document.getElementById('statDone').textContent = done;
   document.getElementById('statOverall').textContent = overall + '%';
 
-  // cards
   const wrap = document.getElementById('taskProgressList');
   wrap.innerHTML = tasks.length ? '' : '<div class="text-slate-400 text-sm">Add a task to start tracking its progress.</div>';
   tasks.forEach(t=>{
     const c = th(t), card = document.createElement('div');
     card.className = `rounded-2xl p-4 border-2 shadow-sm hover:shadow-md transition ${c.card}`;
-    card.setAttribute('data-id', t.id);
-    card.setAttribute('ondragstart', `dragStart(event,${t.id})`);
-    card.setAttribute('ondragover', 'dragOver(event,this)');
-    card.setAttribute('ondragleave', 'dragLeave(this)');
-    card.setAttribute('ondrop', `dropOn(event,${t.id})`);
-    card.setAttribute('ondragend', 'dragEnd(event)');
+    dragWire(card, t.id);
     card.innerHTML = `
       <div class="flex items-center justify-between mb-2 gap-2">
         <div class="flex items-center gap-2 min-w-0">
@@ -355,7 +352,6 @@ function render(){
   tickCountdowns();
 }
 
-// ---- alarms ----
 function scheduleAllAlarms(){
   Object.values(alarmTimers).forEach(clearTimeout); alarmTimers = {};
   const now = Date.now();
